@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config'
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { Neo4jModule } from './database/neo4j/neo4j.module.js';
+import { RedisModule } from './redis/redis.module.js';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { Neo4jModule } from './database/neo4j/neo4j.module.js';
       envFilePath: '../.env',
     }),
     Neo4jModule,
+    RedisModule,
   ],
   controllers: [AppController],
   providers: [AppService],
