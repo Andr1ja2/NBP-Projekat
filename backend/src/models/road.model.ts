@@ -3,7 +3,6 @@ export interface Road {
   fromCityId: string;
   toCityId: string;
   distanceKm: number;
-  travelTimeMin: number;
   maxLoadKg: number;
   active: boolean;
 }

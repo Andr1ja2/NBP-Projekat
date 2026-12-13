@@ -7,6 +7,7 @@ import { Neo4jModule } from './database/neo4j/neo4j.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { CitiesModule } from './network/cities/cities.module.js';
 import { RoadsModule } from './network/roads/roads.module.js';
+import { RoutingModule } from './routing/routing.module.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { RoadsModule } from './network/roads/roads.module.js';
     RedisModule,
     CitiesModule,
     RoadsModule,
+    RoutingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

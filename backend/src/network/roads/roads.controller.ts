@@ -42,7 +42,7 @@ export class RoadsController {
     updates: Partial<
       Pick<
         Road,
-        'distanceKm' | 'travelTimeMin' | 'maxLoadKg' | 'active'
+        'distanceKm' | 'maxLoadKg' | 'active'
       >
     >,
   ) {

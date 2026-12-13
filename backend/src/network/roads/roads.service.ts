@@ -40,7 +40,6 @@ export class RoadsService {
       fromCityId: String(record.fromCityId),
       toCityId: String(record.toCityId),
       distanceKm: this.toNumber(record.distanceKm),
-      travelTimeMin: this.toNumber(record.travelTimeMin),
       maxLoadKg: this.toNumber(record.maxLoadKg),
       active: record.active === true,
     };
@@ -55,7 +54,6 @@ export class RoadsService {
         from.id AS fromCityId,
         to.id AS toCityId,
         r.distanceKm AS distanceKm,
-        r.travelTimeMin AS travelTimeMin,
         r.maxLoadKg AS maxLoadKg,
         r.active AS active
       ORDER BY fromCityId, toCityId
@@ -76,7 +74,6 @@ export class RoadsService {
         from.id AS fromCityId,
         to.id AS toCityId,
         r.distanceKm AS distanceKm,
-        r.travelTimeMin AS travelTimeMin,
         r.maxLoadKg AS maxLoadKg,
         r.active AS active
       LIMIT 1
@@ -117,7 +114,6 @@ export class RoadsService {
         from.id AS fromCityId,
         to.id AS toCityId,
         r.distanceKm AS distanceKm,
-        r.travelTimeMin AS travelTimeMin,
         r.maxLoadKg AS maxLoadKg,
         r.active AS active
       ORDER BY fromCityId, toCityId
@@ -138,7 +134,6 @@ export class RoadsService {
       typeof road.fromCityId !== 'string' ||
       typeof road.toCityId !== 'string' ||
       typeof road.distanceKm !== 'number' ||
-      typeof road.travelTimeMin !== 'number' ||
       typeof road.maxLoadKg !== 'number' ||
       typeof road.active !== 'boolean' ||
       !road.id.trim() ||
@@ -152,14 +147,12 @@ export class RoadsService {
 
     if (
       !Number.isFinite(road.distanceKm) ||
-      !Number.isFinite(road.travelTimeMin) ||
       !Number.isFinite(road.maxLoadKg) ||
       road.distanceKm <= 0 ||
-      road.travelTimeMin <= 0 ||
       road.maxLoadKg <= 0
     ) {
       throw new BadRequestException(
-        'Distance, travel time and maximum load must be positive numbers.',
+        'Distance and maximum load must be positive numbers.',
       );
     }
 
@@ -168,7 +161,6 @@ export class RoadsService {
       fromCityId: road.fromCityId.trim(),
       toCityId: road.toCityId.trim(),
       distanceKm: road.distanceKm,
-      travelTimeMin: road.travelTimeMin,
       maxLoadKg: road.maxLoadKg,
       active: road.active,
     };
@@ -221,7 +213,6 @@ export class RoadsService {
       CREATE (from)-[r:ROAD_TO {
         id: $id,
         distanceKm: $distanceKm,
-        travelTimeMin: $travelTimeMin,
         maxLoadKg: $maxLoadKg,
         active: $active
       }]->(to)
@@ -230,7 +221,6 @@ export class RoadsService {
         from.id AS fromCityId,
         to.id AS toCityId,
         r.distanceKm AS distanceKm,
-        r.travelTimeMin AS travelTimeMin,
         r.maxLoadKg AS maxLoadKg,
         r.active AS active
     `;
@@ -240,7 +230,6 @@ export class RoadsService {
       fromCityId: newRoad.fromCityId,
       toCityId: newRoad.toCityId,
       distanceKm: newRoad.distanceKm,
-      travelTimeMin: newRoad.travelTimeMin,
       maxLoadKg: newRoad.maxLoadKg,
       active: newRoad.active,
     });
@@ -260,7 +249,7 @@ export class RoadsService {
     updates: Partial<
       Pick<
         Road,
-        'distanceKm' | 'travelTimeMin' | 'maxLoadKg' | 'active'
+        'distanceKm' | 'maxLoadKg' | 'active'
       >
     >,
   ): Promise<Road> {
@@ -279,15 +268,6 @@ export class RoadsService {
     ) {
       throw new BadRequestException(
         'Distance must be a positive number.',
-      );
-    }
-
-    if (
-      updates.travelTimeMin !== undefined &&
-      (!Number.isFinite(updates.travelTimeMin) || updates.travelTimeMin <= 0)
-    ) {
-      throw new BadRequestException(
-        'Travel time must be a positive number.',
       );
     }
 
@@ -315,7 +295,6 @@ export class RoadsService {
       LIMIT 1
       SET
         r.distanceKm = coalesce($distanceKm, r.distanceKm),
-        r.travelTimeMin = coalesce($travelTimeMin, r.travelTimeMin),
         r.maxLoadKg = coalesce($maxLoadKg, r.maxLoadKg),
         r.active = coalesce($active, r.active)
       RETURN
@@ -323,7 +302,6 @@ export class RoadsService {
         from.id AS fromCityId,
         to.id AS toCityId,
         r.distanceKm AS distanceKm,
-        r.travelTimeMin AS travelTimeMin,
         r.maxLoadKg AS maxLoadKg,
         r.active AS active
     `;
@@ -331,7 +309,6 @@ export class RoadsService {
     const records = await this.neo4jService.runQuery(query, {
       id,
       distanceKm: updates.distanceKm ?? null,
-      travelTimeMin: updates.travelTimeMin ?? null,
       maxLoadKg: updates.maxLoadKg ?? null,
       active: updates.active ?? null,
     });
