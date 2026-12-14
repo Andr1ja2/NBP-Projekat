@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   BadRequestException,
@@ -10,11 +9,37 @@ import { Neo4jService } from '../database/neo4j/neo4j.service.js';
 import type { City } from '../models/city.model.js';
 import type { Road } from '../models/road.model.js';
 
+interface DijkstraResult {
+  distances: Record<string, number>;
+  previousRoads: Record<string, Road>;
+}
+
+interface LoadedCities {
+  cities: City[];
+  cityMap: Record<string, City>;
+}
+
+interface ShortestPaths {
+  distanceMatrix: number[][];
+  dijkstraResults: DijkstraResult[];
+}
+
+interface OptimalOrder {
+  order: number[];
+  totalDistanceKm: number;
+}
+
 @Injectable()
 export class RoutingService {
+  private readonly maxDestinations = 10;
+
   constructor(private readonly neo4jService: Neo4jService) {}
 
-  // Konverzija Neo4j Integer vrednosti u JavaScript number
+  // ------------------------------------------------------------
+  // 1. Priprema i provera podataka
+  // ------------------------------------------------------------
+
+  // Neo4j Integer pretvaramo u JavaScript number.
   private toNumber(value: unknown): number {
     if (typeof value === 'number') {
       return value;
@@ -34,21 +59,25 @@ export class RoutingService {
     );
   }
 
-  // Pronalazenje najkrace rute izmedju dva grada
-  async findShortestRoute(
+  // Proveravamo zahtev i normalizujemo ID-jeve gradova.
+  private validateRequest(
     originCityId: string,
-    destinationCityId: string,
+    destinationCityIds: string[],
     cargoWeightKg: number,
-  ) {
-    // Provera ulaznih podataka
-    if (
-      typeof originCityId !== 'string' ||
-      typeof destinationCityId !== 'string' ||
-      !originCityId.trim() ||
-      !destinationCityId.trim()
-    ) {
+  ): { originCityId: string; destinationCityIds: string[] } {
+    if (typeof originCityId !== 'string' || !originCityId.trim()) {
+      throw new BadRequestException('Origin city ID is required.');
+    }
+
+    if (!Array.isArray(destinationCityIds) || destinationCityIds.length === 0) {
       throw new BadRequestException(
-        'Origin and destination city IDs are required.',
+        'At least one destination city ID is required.',
+      );
+    }
+
+    if (destinationCityIds.length > this.maxDestinations) {
+      throw new BadRequestException(
+        `A maximum of ${this.maxDestinations} destinations is allowed.`,
       );
     }
 
@@ -62,11 +91,43 @@ export class RoutingService {
       );
     }
 
-    originCityId = originCityId.trim();
-    destinationCityId = destinationCityId.trim();
+    const normalizedOriginId = originCityId.trim();
+    const normalizedDestinationIds: string[] = [];
 
-    // Ucitavanje gradova
-    const cityRecords = await this.neo4jService.runQuery(`
+    for (const cityId of destinationCityIds) {
+      if (typeof cityId !== 'string' || !cityId.trim()) {
+        throw new BadRequestException(
+          'Every destination must have a valid city ID.',
+        );
+      }
+
+      normalizedDestinationIds.push(cityId.trim());
+    }
+
+    if (
+      new Set(normalizedDestinationIds).size !==
+      normalizedDestinationIds.length
+    ) {
+      throw new BadRequestException(
+        'Destination city IDs must not contain duplicates.',
+      );
+    }
+
+    if (normalizedDestinationIds.includes(normalizedOriginId)) {
+      throw new BadRequestException(
+        'Origin city cannot also be a destination.',
+      );
+    }
+
+    return {
+      originCityId: normalizedOriginId,
+      destinationCityIds: normalizedDestinationIds,
+    };
+  }
+
+  // Ucitavamo gradove i pravimo mapu za brzo pronalazenje grada po ID-ju.
+  private async loadCities(): Promise<LoadedCities> {
+    const records = await this.neo4jService.runQuery(`
       MATCH (c:City)
       RETURN
         c.id AS id,
@@ -74,45 +135,24 @@ export class RoutingService {
         c.region AS region
     `);
 
-    const cities: City[] = cityRecords.map((record) => ({
+    const cities: City[] = records.map((record) => ({
       id: String(record.id),
       name: String(record.name),
       region: String(record.region),
     }));
 
-    // Provera da li gradovi postoje
     const cityMap: Record<string, City> = {};
 
     for (const city of cities) {
       cityMap[city.id] = city;
     }
 
-    const originCity = cityMap[originCityId];
-    const destinationCity = cityMap[destinationCityId];
+    return { cities, cityMap };
+  }
 
-    if (!originCity) {
-      throw new NotFoundException(
-        `Origin city ${originCityId} not found.`,
-      );
-    }
-
-    if (!destinationCity) {
-      throw new NotFoundException(
-        `Destination city ${destinationCityId} not found.`,
-      );
-    }
-
-    // Ako su pocetni i krajnji grad isti
-    if (originCityId === destinationCityId) {
-      return {
-        cities: [originCity],
-        roads: [],
-        totalDistanceKm: 0,
-      };
-    }
-
-    // Ucitavanje aktivnih puteva dovoljne nosivosti
-    const roadRecords = await this.neo4jService.runQuery(
+  // Ucitavamo samo aktivne puteve koji mogu da podnesu zadatu tezinu tereta.
+  private async loadAvailableRoads(cargoWeightKg: number): Promise<Road[]> {
+    const records = await this.neo4jService.runQuery(
       `
         MATCH (from:City)-[r:ROAD_TO]->(to:City)
         WHERE r.active = true
@@ -128,7 +168,7 @@ export class RoutingService {
       { cargoWeightKg },
     );
 
-    const roads: Road[] = roadRecords.map((record) => ({
+    return records.map((record) => ({
       id: String(record.id),
       fromCityId: String(record.fromCityId),
       toCityId: String(record.toCityId),
@@ -136,8 +176,13 @@ export class RoutingService {
       maxLoadKg: this.toNumber(record.maxLoadKg),
       active: record.active === true,
     }));
+  }
 
-    // Formiranje grafa (lista puteva za svaki grad)
+  // Za svaki grad cuvamo puteve koji polaze iz njega.
+  private buildGraph(
+    cities: City[],
+    roads: Road[],
+  ): Record<string, Road[]> {
     const graph: Record<string, Road[]> = {};
 
     for (const city of cities) {
@@ -145,108 +190,340 @@ export class RoutingService {
     }
 
     for (const road of roads) {
-      graph[road.fromCityId].push(road);
+      graph[road.fromCityId]?.push(road);
     }
 
-    // Pocetno podesavanje algoritma
+    return graph;
+  }
+
+  // ------------------------------------------------------------
+  // 2. Dijkstra: najkrace putanje iz jednog grada do ostalih
+  // ------------------------------------------------------------
+
+  private runDijkstra(
+    startCityId: string,
+    graph: Record<string, Road[]>,
+    cityIds: string[],
+  ): DijkstraResult {
     const distances: Record<string, number> = {};
-    const previousRoad: Record<string, Road> = {};
+    const previousRoads: Record<string, Road> = {};
     const visited = new Set<string>();
-    const queue: string[] = [originCityId];
+    const candidates: string[] = [startCityId];
 
-    for (const city of cities) {
-      distances[city.id] = Infinity;
+    for (const cityId of cityIds) {
+      distances[cityId] = Infinity;
     }
 
-    distances[originCityId] = 0;
+    distances[startCityId] = 0;
 
-    // Dijkstrin algoritam
-    while (queue.length > 0) {
-
-      // Pronalazenje grada sa najmanjom udaljenoscu
+    while (candidates.length > 0) {
+      // Biramo neobradjeni grad sa najmanjom poznatom udaljenoscu.
       let minIndex = 0;
 
-      for (let i = 1; i < queue.length; i++) {
-        if (
-          distances[queue[i]] < distances[queue[minIndex]]
-        ) {
+      for (let i = 1; i < candidates.length; i++) {
+        if (distances[candidates[i]] < distances[candidates[minIndex]]) {
           minIndex = i;
         }
       }
 
-      const currentNode = queue.splice(minIndex, 1)[0];
+      const currentCityId = candidates.splice(minIndex, 1)[0];
 
-      if (!currentNode || visited.has(currentNode)) {
+      if (currentCityId === undefined || visited.has(currentCityId)) {
         continue;
       }
 
-      visited.add(currentNode);
+      visited.add(currentCityId);
 
-      // Ako smo stigli do odredista
-      if (currentNode === destinationCityId) {
-        break;
-      }
+      // Proveravamo sve puteve koji polaze iz trenutno obradjenog grada.
+      for (const road of graph[currentCityId] ?? []) {
+        const neighborCityId = road.toCityId;
 
-      // Provera puteva koji polaze iz trenutnog grada
-      const neighbors = graph[currentNode];
-
-      for (const road of neighbors) {
-        const neighbor = road.toCityId;
-
-        if (visited.has(neighbor)) {
+        if (visited.has(neighborCityId)) {
           continue;
         }
 
-        const newDist = distances[currentNode] + road.distanceKm;
+        const newDistance =
+          distances[currentCityId] + road.distanceKm;
 
-        if (newDist < distances[neighbor]) {
-          distances[neighbor] = newDist;
-          previousRoad[neighbor] = road;
+        if (newDistance < distances[neighborCityId]) {
+          distances[neighborCityId] = newDistance;
+          previousRoads[neighborCityId] = road;
 
-          // Dodavanje suseda u red ako vec nije dodat
-          if (!queue.includes(neighbor)) {
-            queue.push(neighbor);
+          if (!candidates.includes(neighborCityId)) {
+            candidates.push(neighborCityId);
           }
         }
       }
     }
 
-    // Provera da li putanja postoji
-    const totalDistanceKm = distances[destinationCityId];
+    return { distances, previousRoads };
+  }
 
-    if (!Number.isFinite(totalDistanceKm)) {
-      throw new NotFoundException(
-        'No available route exists between the selected cities.',
+  // Iz Dijkstra rezultata izdvajamo najkrace putanje izmedju vaznih gradova.
+  private calculateShortestPaths(
+    terminalCityIds: string[],
+    graph: Record<string, Road[]>,
+    cityIds: string[],
+  ): ShortestPaths {
+    const distanceMatrix = Array.from(
+      { length: terminalCityIds.length },
+      () => Array<number>(terminalCityIds.length).fill(Infinity),
+    );
+
+    const dijkstraResults: DijkstraResult[] = [];
+
+    for (let i = 0; i < terminalCityIds.length; i++) {
+      const result = this.runDijkstra(
+        terminalCityIds[i],
+        graph,
+        cityIds,
       );
+
+      dijkstraResults.push(result);
+
+      for (let j = 0; j < terminalCityIds.length; j++) {
+        distanceMatrix[i][j] = result.distances[terminalCityIds[j]];
+      }
     }
 
-    // Rekonstrukcija rute
-    const routeRoads: Road[] = [];
-    const routeCityIds: string[] = [destinationCityId];
+    return { distanceMatrix, dijkstraResults };
+  }
 
+  // Kada Held-Karp odredi redosled, ovim vracamo konkretne deonice tog segmenta.
+  private reconstructRoads(
+    startCityId: string,
+    destinationCityId: string,
+    previousRoads: Record<string, Road>,
+  ): Road[] {
+    const routeRoads: Road[] = [];
     let currentCityId = destinationCityId;
 
-    while (currentCityId !== originCityId) {
-      const previous = previousRoad[currentCityId];
+    while (currentCityId !== startCityId) {
+      const previousRoad = previousRoads[currentCityId];
 
-      if (!previous) {
+      if (!previousRoad) {
         throw new InternalServerErrorException(
           'Could not reconstruct the calculated route.',
         );
       }
 
-      routeRoads.unshift(previous);
-
-      currentCityId = previous.fromCityId;
-      routeCityIds.unshift(currentCityId);
+      routeRoads.unshift(previousRoad);
+      currentCityId = previousRoad.fromCityId;
     }
 
-    const routeCities = routeCityIds.map(
-      (cityId) => cityMap[cityId],
+    return routeRoads;
+  }
+
+  // ------------------------------------------------------------
+  // 3. Held-Karp: najkraci redosled obilaska svih odredista
+  // ------------------------------------------------------------
+
+  private findOptimalDestinationOrder(
+    distanceMatrix: number[][],
+    destinationCount: number,
+  ): OptimalOrder {
+    const stateCount = 1 << destinationCount;
+
+    // dp[mask][last] = najkraca duzina za poseceni skup i poslednje odrediste.
+    const dp = Array.from(
+      { length: stateCount },
+      () => Array<number>(destinationCount).fill(Infinity),
     );
 
+    // previous pamti odakle smo dosli do poslednjeg odredista u tom stanju.
+    const previous = Array.from(
+      { length: stateCount },
+      () => Array<number>(destinationCount).fill(-1),
+    );
+
+    // Pocetna stanja: od polaznog grada direktno do svakog pojedinacnog odredista.
+    for (let destination = 0; destination < destinationCount; destination++) {
+      const distance = distanceMatrix[0][destination + 1];
+
+      if (Number.isFinite(distance)) {
+        dp[1 << destination][destination] = distance;
+      }
+    }
+
+    // Prosirujemo sva moguca stanja dodavanjem jos jednog neposecenog odredista.
+    for (let mask = 1; mask < stateCount; mask++) {
+      for (let last = 0; last < destinationCount; last++) {
+        const lastBit = 1 << last;
+
+        // Preskacemo grad koji nije deo trenutnog skupa.
+        if ((mask & lastBit) === 0) {
+          continue;
+        }
+
+        const currentDistance = dp[mask][last];
+
+        if (!Number.isFinite(currentDistance)) {
+          continue;
+        }
+
+        for (let next = 0; next < destinationCount; next++) {
+          const nextBit = 1 << next;
+
+          // Ne dodajemo odrediste koje je vec poseceno.
+          if ((mask & nextBit) !== 0) {
+            continue;
+          }
+
+          const distanceToNext = distanceMatrix[last + 1][next + 1];
+
+          if (!Number.isFinite(distanceToNext)) {
+            continue;
+          }
+
+          const newMask = mask | nextBit;
+          const newDistance = currentDistance + distanceToNext;
+
+          // Cuvamo samo ako smo pronasli kraci redosled za novo stanje.
+          if (newDistance < dp[newMask][next]) {
+            dp[newMask][next] = newDistance;
+            previous[newMask][next] = last;
+          }
+        }
+      }
+    }
+
+    // Biramo najkracu rutu koja je obisla sva odredista.
+    const fullMask = stateCount - 1;
+    let totalDistanceKm = Infinity;
+    let lastDestination = -1;
+
+    for (let last = 0; last < destinationCount; last++) {
+      if (dp[fullMask][last] < totalDistanceKm) {
+        totalDistanceKm = dp[fullMask][last];
+        lastDestination = last;
+      }
+    }
+
+    if (lastDestination === -1 || !Number.isFinite(totalDistanceKm)) {
+      throw new NotFoundException(
+        'No available route exists that visits all selected destinations.',
+      );
+    }
+
+    // Rekonstruisemo optimalan redosled krecuci od poslednjeg odredista unazad.
+    const order: number[] = [];
+    let currentMask = fullMask;
+    let currentDestination = lastDestination;
+
+    while (currentDestination !== -1) {
+      order.unshift(currentDestination);
+
+      const previousDestination =
+        previous[currentMask][currentDestination];
+
+      currentMask ^= 1 << currentDestination;
+      currentDestination = previousDestination;
+    }
+
+    if (order.length !== destinationCount) {
+      throw new InternalServerErrorException(
+        'Could not reconstruct the optimal destination order.',
+      );
+    }
+
+    return { order, totalDistanceKm };
+  }
+
+  // ------------------------------------------------------------
+  // 4. Glavna metoda: povezuje sve korake
+  // ------------------------------------------------------------
+
+  async findShortestRoute(
+    originCityId: string,
+    destinationCityIds: string[],
+    cargoWeightKg: number,
+  ) {
+    // Korak 1: Provera zahteva.
+    const request = this.validateRequest(
+      originCityId,
+      destinationCityIds,
+      cargoWeightKg,
+    );
+
+    // Korak 2: Ucitavanje gradova i provera da trazeni gradovi postoje.
+    const { cities, cityMap } = await this.loadCities();
+
+    if (!cityMap[request.originCityId]) {
+      throw new NotFoundException(
+        `Origin city ${request.originCityId} not found.`,
+      );
+    }
+
+    for (const cityId of request.destinationCityIds) {
+      if (!cityMap[cityId]) {
+        throw new NotFoundException(`Destination city ${cityId} not found.`);
+      }
+    }
+
+    // Korak 3: Ucitavanje dozvoljenih puteva i pravljenje grafa.
+    const roads = await this.loadAvailableRoads(cargoWeightKg);
+    const graph = this.buildGraph(cities, roads);
+    const cityIds = cities.map((city) => city.id);
+
+    // Polazni grad je uvek prvi; ostali vazni gradovi su dostavna odredista.
+    const terminalCityIds = [
+      request.originCityId,
+      ...request.destinationCityIds,
+    ];
+
+    // Korak 4: Dijkstra racuna najkrace putanje izmedju svih vaznih gradova.
+    const { distanceMatrix, dijkstraResults } =
+      this.calculateShortestPaths(terminalCityIds, graph, cityIds);
+
+    // Korak 5: Held-Karp bira globalno najkraci redosled dostava.
+    const { order, totalDistanceKm } = this.findOptimalDestinationOrder(
+      distanceMatrix,
+      request.destinationCityIds.length,
+    );
+
+    const orderedDestinationIds = order.map(
+      (index) => request.destinationCityIds[index],
+    );
+
+    // Korak 6: Spajamo Dijkstra putanje prema optimalnom redosledu dostava.
+    const orderedTerminalIndexes = [0, ...order.map((index) => index + 1)];
+    const routeRoads: Road[] = [];
+    const routeCityIds: string[] = [request.originCityId];
+
+    for (let i = 0; i < orderedTerminalIndexes.length - 1; i++) {
+      const fromIndex = orderedTerminalIndexes[i];
+      const toIndex = orderedTerminalIndexes[i + 1];
+      const fromCityId = terminalCityIds[fromIndex];
+      const toCityId = terminalCityIds[toIndex];
+      const dijkstraResult = dijkstraResults[fromIndex];
+
+      if (
+        !dijkstraResult ||
+        !Number.isFinite(distanceMatrix[fromIndex][toIndex])
+      ) {
+        throw new InternalServerErrorException(
+          'A route segment could not be reconstructed.',
+        );
+      }
+
+      const segmentRoads = this.reconstructRoads(
+        fromCityId,
+        toCityId,
+        dijkstraResult.previousRoads,
+      );
+
+      for (const road of segmentRoads) {
+        routeRoads.push(road);
+        routeCityIds.push(road.toCityId);
+      }
+    }
+
+    // Korak 7: Vraca se redosled dostava, cela putanja i ukupna kilometraza.
     return {
-      cities: routeCities,
+      destinationOrder: orderedDestinationIds.map(
+        (cityId) => cityMap[cityId],
+      ),
+      cities: routeCityIds.map((cityId) => cityMap[cityId]),
       roads: routeRoads,
       totalDistanceKm,
     };

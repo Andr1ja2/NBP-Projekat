@@ -17,13 +17,13 @@ export class RoutingController {
     @Body()
     request: {
       originCityId: string;
-      destinationCityId: string;
+      destinationCityIds: string[];
       cargoWeightKg: number;
     },
   ) {
     return this.routingService.findShortestRoute(
       request.originCityId,
-      request.destinationCityId,
+      request.destinationCityIds,
       request.cargoWeightKg,
     );
   }
