@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 
 import { Neo4jService } from '../database/neo4j/neo4j.service.js';
+import { RedisService } from '../redis/redis.service.js';
 import type { City } from '../models/city.model.js';
 import type { Road } from '../models/road.model.js';
 
@@ -33,7 +34,21 @@ interface OptimalOrder {
 export class RoutingService {
   private readonly maxDestinations = 10;
 
-  constructor(private readonly neo4jService: Neo4jService) {}
+  constructor(
+    private readonly neo4jService: Neo4jService,
+    private readonly redisService: RedisService
+  ) {}
+
+  // Pravimo jedinstven kljuc za kombinaciju polaznog grada, odredista i tezine tereta.
+  private createRouteCacheKey(
+    originCityId: string,
+    destinationCityIds: string[],
+    cargoWeightKg: number,
+  ): string {
+    const sortedDestinations = [...destinationCityIds].sort();
+
+    return `route:${originCityId}:${sortedDestinations.join(',')}:${cargoWeightKg}`;
+  }
 
   // ------------------------------------------------------------
   // 1. Priprema i provera podataka
@@ -445,6 +460,19 @@ export class RoutingService {
       cargoWeightKg,
     );
 
+    // Proveravamo da li vec postoji kesirana ruta.
+    const cacheKey = this.createRouteCacheKey(
+      request.originCityId,
+      request.destinationCityIds,
+      cargoWeightKg,
+    );
+
+    const cachedRoute = await this.redisService.getRouteCache(cacheKey);
+
+    if (cachedRoute) {
+      return JSON.parse(cachedRoute);
+    }
+
     // Korak 2: Ucitavanje gradova i provera da trazeni gradovi postoje.
     const { cities, cityMap } = await this.loadCities();
 
@@ -518,8 +546,8 @@ export class RoutingService {
       }
     }
 
-    // Korak 7: Vraca se redosled dostava, cela putanja i ukupna kilometraza.
-    return {
+    // Korak 7: Kesiranje i vracanje redosleda dostava, cele putanje i ukupne kilometraze.
+    const routeResult = {
       destinationOrder: orderedDestinationIds.map(
         (cityId) => cityMap[cityId],
       ),
@@ -527,5 +555,13 @@ export class RoutingService {
       roads: routeRoads,
       totalDistanceKm,
     };
+
+    // Cuvamo izracunatu rutu u Redis-u.
+    await this.redisService.setRouteCache(
+      cacheKey,
+      JSON.stringify(routeResult),
+    );
+
+    return routeResult;
   }
 }

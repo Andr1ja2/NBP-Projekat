@@ -15,6 +15,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   private readonly logger = new Logger(RedisService.name);
 
+  // Vreme trajanja kesirane rute: 24 sata
+  private readonly routeCacheTtlSeconds = 24 * 60 * 60;
+
   constructor(private readonly configService: ConfigService) {}
 
   // Povezivanje sa Redis serverom pri pokretanju aplikacije
@@ -29,7 +32,6 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       url: redisUrl,
     });
 
-    // Obavezno slušamo Redis greške
     this.client.on('error', (error: Error) => {
       this.logger.error(`Redis error: ${error.message}`);
     });
@@ -44,17 +46,47 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return await this.client.ping();
   }
 
-  // Upisivanje vrednosti
+  // Upisivanje obicne vrednosti
   async set(key: string, value: string): Promise<void> {
     await this.client.set(key, value);
   }
 
-  // Čitanje vrednosti
+  // Citanje obicne vrednosti
   async get(key: string): Promise<string | null> {
     return await this.client.get(key);
   }
 
-  // Zatvaranje konekcije pri gašenju aplikacije
+  // Citanje kesirane rute i produzenje njenog TTL-a
+  async getRouteCache(key: string): Promise<string | null> {
+    return await this.client.getEx(key, {
+      type: 'EX',
+      value: this.routeCacheTtlSeconds,
+    });
+  }
+
+  // Cuvanje rute sa TTL-om od 24 sata
+  async setRouteCache(key: string, value: string): Promise<void> {
+    await this.client.set(key, value, {
+      expiration: {
+        type: 'EX',
+        value: this.routeCacheTtlSeconds,
+      },
+    });
+  }
+
+  // Brisanje svih kesiranih ruta
+  async clearRouteCache(): Promise<void> {
+    for await (const keys of this.client.scanIterator({
+      MATCH: 'route:*',
+      COUNT: 100,
+    })) {
+      if (keys.length > 0) {
+        await this.client.del(keys);
+      }
+    }
+  }
+
+  // Zatvaranje konekcije pri gasenju aplikacije
   async onModuleDestroy() {
     if (this.client?.isOpen) {
       await this.client.close();

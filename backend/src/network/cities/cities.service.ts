@@ -6,11 +6,15 @@ import {
 } from '@nestjs/common';
 
 import { Neo4jService } from '../../database/neo4j/neo4j.service.js';
+import { RedisService } from '../../redis/redis.service.js';
 import { City } from '../../models/city.model.js';
 
 @Injectable()
 export class CitiesService {
-  constructor(private readonly neo4jService: Neo4jService) {}
+  constructor(
+    private readonly neo4jService: Neo4jService,
+    private readonly redisService: RedisService
+  ) {}
 
   // Pronalazenje svih gradova, uz opcioni filter po regionu
   async findAll(region?: string): Promise<City[]> {
@@ -91,6 +95,9 @@ export class CitiesService {
         region: newCity.region
       });
 
+      // Kada se doda novi grad kesirane rute postaju nevalidne
+      await this.redisService.clearRouteCache();
+
       return records[0] as City;
     } catch (error: unknown) {
       if (
@@ -160,6 +167,9 @@ export class CitiesService {
       throw new NotFoundException(`City with ID ${id} not found.`);
     }
 
+    // Kada se izmene podaci o gradu kesirane rute postaju nevalidne
+    await this.redisService.clearRouteCache();
+    
     return records[0] as City;
   }
 
@@ -194,6 +204,9 @@ export class CitiesService {
     `;
 
     await this.neo4jService.runQuery(deleteQuery, { id });
+
+    // Kada se obrise grad kesirane rute postaju nevalidne
+    await this.redisService.clearRouteCache();
 
     return {
       message: `City ${id} successfully deleted.`,

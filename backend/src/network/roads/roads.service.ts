@@ -7,11 +7,15 @@ import {
 } from '@nestjs/common';
 
 import { Neo4jService } from '../../database/neo4j/neo4j.service.js';
+import { RedisService } from '../../redis/redis.service.js';
 import { Road } from '../../models/road.model.js';
 
 @Injectable()
 export class RoadsService {
-  constructor(private readonly neo4jService: Neo4jService) {}
+  constructor(
+    private readonly neo4jService: Neo4jService,
+    private readonly redisService: RedisService
+  ) {}
 
   // Konverzija Neo4j Integer vrednosti u JavaScript number
   private toNumber(value: unknown): number {
@@ -240,6 +244,9 @@ export class RoadsService {
       );
     }
 
+    // Kada se kreira put kesirane rute postaju nevalidne
+    await this.redisService.clearRouteCache();
+
     return this.mapRoad(records[0]);
   }
 
@@ -319,6 +326,9 @@ export class RoadsService {
       );
     }
 
+    // Kada se izmeni put kesirane rute postaju nevalidne
+    await this.redisService.clearRouteCache();
+
     return this.mapRoad(records[0]);
   }
 
@@ -339,6 +349,9 @@ export class RoadsService {
         `Road with ID ${id} not found.`,
       );
     }
+
+    // Kada se obrise put kesirane rute postaju nevalidne
+    await this.redisService.clearRouteCache();
 
     return {
       message: `Road ${id} successfully deleted.`,
