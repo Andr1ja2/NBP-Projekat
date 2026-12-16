@@ -1,0 +1,105 @@
+:host {
+  display: block;
+  min-height: 100vh;
+  background: #f5f6f8;
+  color: #202938;
+}
+
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 32px;
+  gap: 20px;
+}
+
+.eyebrow {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+}
+
+h1 {
+  margin: 8px 0;
+  font-size: 36px;
+}
+
+.subtitle {
+  color: #64748b;
+}
+
+button {
+  border: none;
+  border-radius: 8px;
+  padding: 11px 18px;
+  background: #243b53;
+  color: white;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #334e68;
+}
+
+.city-count {
+  margin-bottom: 16px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.city-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 16px;
+}
+
+.city-card {
+  padding: 20px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.city-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.city-card h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.city-card p {
+  margin: 12px 0 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.city-id {
+  padding: 4px 8px;
+  background: #edf2f7;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.message {
+  padding: 24px;
+  background: white;
+  border-radius: 8px;
+}
+
+.error {
+  color: #b42318;
+}

@@ -1,0 +1,40 @@
+<main class="page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">CARGOFLOW / TRANSPORTNA MREŽA</p>
+      <h1>Gradovi</h1>
+      <p class="subtitle">
+        Pregled gradova koji čine transportnu mrežu.
+      </p>
+    </div>
+
+    <button type="button" (click)="loadCities()">
+      Osveži
+    </button>
+  </header>
+
+  @if (isLoading) {
+    <p class="message">Učitavanje gradova...</p>
+  } @else if (errorMessage) {
+    <p class="message error">{{ errorMessage }}</p>
+  } @else if (cities.length === 0) {
+    <p class="message">Nema dostupnih gradova.</p>
+  } @else {
+    <p class="city-count">
+      Ukupno gradova: {{ cities.length }}
+    </p>
+
+    <section class="city-list">
+      @for (city of cities; track city.id) {
+        <article class="city-card">
+          <div class="city-heading">
+            <h2>{{ city.name }}</h2>
+            <span class="city-id">{{ city.id }}</span>
+          </div>
+
+          <p>{{ city.region }}</p>
+        </article>
+      }
+    </section>
+  }
+</main>
