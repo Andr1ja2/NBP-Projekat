@@ -20,21 +20,55 @@
   } @else if (cities.length === 0) {
     <p class="message">Nema dostupnih gradova.</p>
   } @else {
+    <section class="filters">
+      <label class="filter-field">
+        <span>Pretraga</span>
+
+        <input
+          type="search"
+          placeholder="Naziv ili ID grada..."
+          [value]="searchTerm"
+          (input)="onSearchChange($event)"
+        />
+      </label>
+
+      <label class="filter-field">
+        <span>Region</span>
+
+        <select
+          [value]="selectedRegion"
+          (change)="onRegionChange($event)"
+        >
+          <option value="">Svi regioni</option>
+
+          @for (region of regions; track region) {
+            <option [value]="region">{{ region }}</option>
+          }
+        </select>
+      </label>
+    </section>
+
     <p class="city-count">
-      Ukupno gradova: {{ cities.length }}
+      Prikazano {{ filteredCities.length }} od {{ cities.length }} gradova
     </p>
 
-    <section class="city-list">
-      @for (city of cities; track city.id) {
-        <article class="city-card">
-          <div class="city-heading">
-            <h2>{{ city.name }}</h2>
-            <span class="city-id">{{ city.id }}</span>
-          </div>
+    @if (filteredCities.length === 0) {
+      <p class="message">
+        Nema gradova koji odgovaraju izabranim filterima.
+      </p>
+    } @else {
+      <section class="city-list">
+        @for (city of filteredCities; track city.id) {
+          <article class="city-card">
+            <div class="city-heading">
+              <h2>{{ city.name }}</h2>
+              <span class="city-id">{{ city.id }}</span>
+            </div>
 
-          <p>{{ city.region }}</p>
-        </article>
-      }
-    </section>
+            <p>{{ city.region }}</p>
+          </article>
+        }
+      </section>
+    }
   }
 </main>

@@ -19,10 +19,13 @@ export class CitiesComponent implements OnInit {
   isLoading = true;
   errorMessage = '';
 
+  searchTerm = '';
+  selectedRegion = '';
+
   constructor(
     private readonly citiesService: CitiesService,
     private readonly changeDetectorRef: ChangeDetectorRef,
-    ) {}
+  ) {}
 
   ngOnInit(): void {
     this.loadCities();
@@ -47,6 +50,37 @@ export class CitiesComponent implements OnInit {
 
         this.changeDetectorRef.markForCheck();
       },
+    });
+  }
+
+  onSearchChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.searchTerm = input.value;
+  }
+
+  onRegionChange(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    this.selectedRegion = select.value;
+  }
+
+  get regions(): string[] {
+    return [...new Set(this.cities.map((city) => city.region))]
+      .sort((a, b) => a.localeCompare(b, 'sr'));
+  }
+
+  // Vraca gradove koji odgovaraju zadatim filterima.
+  get filteredCities(): City[] {
+    const search = this.searchTerm.trim().toLocaleLowerCase('sr');
+
+    return this.cities.filter((city) => {
+      const matchesSearch =
+        city.name.toLocaleLowerCase('sr').includes(search) ||
+        city.id.toLocaleLowerCase('sr').includes(search);
+
+      const matchesRegion =
+        !this.selectedRegion || city.region === this.selectedRegion;
+
+      return matchesSearch && matchesRegion;
     });
   }
 }
