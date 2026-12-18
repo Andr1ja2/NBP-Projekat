@@ -3,6 +3,12 @@ CREATE CONSTRAINT city_id_unique IF NOT EXISTS
 FOR (c:City)
 REQUIRE c.id IS UNIQUE;
 
+
+// Jedinstveni ID svakog fizickog puta.
+CREATE CONSTRAINT road_id_unique IF NOT EXISTS
+FOR ()-[r:ROAD_TO]-()
+REQUIRE r.id IS UNIQUE;
+
 // Kreiranje gradova
 UNWIND [
     // SEVER
@@ -101,20 +107,28 @@ UNWIND [
 
 ] AS road
 
-MATCH (a:City {id: road.from})
-MATCH (b:City {id: road.to})
+WITH
+  road,
+  CASE
+    WHEN road.from < road.to THEN road.from
+    ELSE road.to
+  END AS firstCityId,
+  CASE
+    WHEN road.from < road.to THEN road.to
+    ELSE road.from
+  END AS secondCityId
 
-MERGE (a)-[r:ROAD_TO]->(b)
+MATCH (first:City {id: firstCityId})
+MATCH (second:City {id: secondCityId})
+
+WITH
+  road,
+  first,
+  second,
+  firstCityId + '-' + secondCityId AS roadId
+
+MERGE (first)-[r:ROAD_TO {id: roadId}]->(second)
 SET
-    r.id = road.from + '-' + road.to,
-    r.distanceKm = road.distance,
-    r.maxLoadKg = road.capacity,
-    r.active = true
-
-MERGE (b)-[reverse:ROAD_TO]->(a)
-SET
-    reverse.id = road.to + '-' + road.from,
-    reverse.distanceKm = road.distance,
-    reverse.maxLoadKg = road.capacity,
-    reverse.active = true;
-
+  r.distanceKm = road.distance,
+  r.maxLoadKg = road.capacity,
+  r.active = true;

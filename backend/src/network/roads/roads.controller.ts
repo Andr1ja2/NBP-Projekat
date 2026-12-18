@@ -31,7 +31,7 @@ export class RoadsController {
   }
 
   @Post()
-  create(@Body() road: Road) {
+  create(@Body() road: Omit<Road, 'id'>) {
     return this.roadsService.create(road);
   }
 
@@ -39,12 +39,7 @@ export class RoadsController {
   update(
     @Param('id') id: string,
     @Body()
-    updates: Partial<
-      Pick<
-        Road,
-        'distanceKm' | 'maxLoadKg' | 'active'
-      >
-    >,
+    updates: Partial<Pick<Road, 'distanceKm' | 'maxLoadKg' | 'active'>>,
   ) {
     return this.roadsService.update(id, updates);
   }

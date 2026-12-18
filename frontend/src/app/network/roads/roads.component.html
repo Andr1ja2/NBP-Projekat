@@ -1,0 +1,273 @@
+<main class="page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">CARGOFLOW / TRANSPORTNA MREŽA</p>
+      <h1>Putevi</h1>
+      <p class="subtitle">Pregled i upravljanje dvosmernim putnim vezama između gradova.</p>
+    </div>
+
+    <button
+      type="button"
+      [disabled]="isLoadingRoads || deletingRoadId !== null"
+      (click)="loadRoads(selectedCityId || undefined)"
+    >
+      Osveži
+    </button>
+  </header>
+
+  <section class="create-road-section">
+    <h2>Dodavanje novog puta</h2>
+
+    <form (ngSubmit)="createRoad()">
+      <div class="form-grid">
+        <label class="form-field">
+          <span>Prvi grad</span>
+
+          <select name="fromCityId" [(ngModel)]="newRoad.fromCityId" required>
+            <option value="" disabled>Izaberi grad</option>
+
+            @for (city of cities; track city.id) {
+              <option [value]="city.id">{{ city.name }} ({{ city.id }})</option>
+            }
+          </select>
+        </label>
+
+        <label class="form-field">
+          <span>Drugi grad</span>
+
+          <select name="toCityId" [(ngModel)]="newRoad.toCityId" required>
+            <option value="" disabled>Izaberi grad</option>
+
+            @for (city of cities; track city.id) {
+              <option [value]="city.id">{{ city.name }} ({{ city.id }})</option>
+            }
+          </select>
+        </label>
+
+        <label class="form-field">
+          <span>Automatski ID puta</span>
+
+          <input
+            type="text"
+            [value]="generatedRoadId"
+            placeholder="Izaberi dva različita grada"
+            readonly
+          />
+        </label>
+
+        <label class="form-field">
+          <span>Udaljenost (km)</span>
+
+          <input
+            type="number"
+            name="distanceKm"
+            [(ngModel)]="newRoad.distanceKm"
+            min="0.1"
+            step="0.1"
+            required
+          />
+        </label>
+
+        <label class="form-field">
+          <span>Maksimalna nosivost (kg)</span>
+
+          <input
+            type="number"
+            name="maxLoadKg"
+            [(ngModel)]="newRoad.maxLoadKg"
+            min="1"
+            step="1"
+            required
+          />
+        </label>
+
+        <label class="checkbox-field">
+          <input type="checkbox" name="active" [(ngModel)]="newRoad.active" />
+
+          <span>Put je aktivan</span>
+        </label>
+      </div>
+
+      @if (createErrorMessage) {
+        <p class="form-message error">{{ createErrorMessage }}</p>
+      }
+
+      @if (createSuccessMessage) {
+        <p class="form-message success">{{ createSuccessMessage }}</p>
+      }
+
+      <button
+        type="submit"
+        [disabled]="isCreatingRoad || isLoadingCities || cities.length === 0 || !generatedRoadId"
+      >
+        {{ isCreatingRoad ? 'Dodavanje...' : 'Dodaj put' }}
+      </button>
+    </form>
+  </section>
+
+  @if (editingRoad; as road) {
+    <section class="edit-road-section">
+      <div class="edit-heading">
+        <div>
+          <h2>Izmena puta {{ road.id }}</h2>
+          <p class="subtitle">
+            {{ getCityName(road.fromCityId) }} ↔ {{ getCityName(road.toCityId) }}
+          </p>
+        </div>
+      </div>
+
+      <form (ngSubmit)="saveRoadChanges()">
+        <div class="form-grid">
+          <label class="form-field">
+            <span>Udaljenost (km)</span>
+
+            <input
+              type="number"
+              name="editDistanceKm"
+              [(ngModel)]="road.distanceKm"
+              min="0.1"
+              step="0.1"
+              required
+            />
+          </label>
+
+          <label class="form-field">
+            <span>Maksimalna nosivost (kg)</span>
+
+            <input
+              type="number"
+              name="editMaxLoadKg"
+              [(ngModel)]="road.maxLoadKg"
+              min="1"
+              step="1"
+              required
+            />
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="editActive" [(ngModel)]="road.active" />
+
+            <span>Put je aktivan</span>
+          </label>
+        </div>
+
+        @if (updateErrorMessage) {
+          <p class="form-message error">{{ updateErrorMessage }}</p>
+        }
+
+        <div class="form-actions">
+          <button type="submit" [disabled]="isUpdatingRoad">
+            {{ isUpdatingRoad ? 'Čuvanje...' : 'Sačuvaj izmene' }}
+          </button>
+
+          <button
+            type="button"
+            class="secondary-button"
+            [disabled]="isUpdatingRoad"
+            (click)="cancelEditing()"
+          >
+            Otkaži
+          </button>
+        </div>
+      </form>
+    </section>
+  }
+
+  @if (updateSuccessMessage) {
+    <p class="operation-message success">{{ updateSuccessMessage }}</p>
+  }
+
+  @if (deleteSuccessMessage) {
+    <p class="operation-message success">{{ deleteSuccessMessage }}</p>
+  }
+
+  @if (deleteErrorMessage) {
+    <p class="operation-message error">{{ deleteErrorMessage }}</p>
+  }
+
+  <section class="filters">
+    <label class="filter-field">
+      <span>Filtriranje prema gradu</span>
+
+      @if (isLoadingCities) {
+        <p>Učitavanje gradova...</p>
+      } @else if (cityErrorMessage) {
+        <p class="error">{{ cityErrorMessage }}</p>
+      } @else {
+        <select [value]="selectedCityId" (change)="onCityChange($event)">
+          <option value="">Svi gradovi</option>
+
+          @for (city of cities; track city.id) {
+            <option [value]="city.id">{{ city.name }} ({{ city.id }})</option>
+          }
+        </select>
+      }
+    </label>
+  </section>
+
+  @if (isLoadingRoads) {
+    <p class="message">Učitavanje puteva...</p>
+  } @else if (roadErrorMessage) {
+    <p class="message error">{{ roadErrorMessage }}</p>
+  } @else if (roads.length === 0) {
+    <p class="message">Nema puteva koji odgovaraju izabranom filteru.</p>
+  } @else {
+    <p class="road-count">Prikazano puteva: {{ roads.length }}</p>
+
+    <section class="road-list">
+      @for (road of roads; track road.id) {
+        <article class="road-card">
+          <div class="road-heading">
+            <div class="city-connection">
+              <h2>{{ getCityName(road.fromCityId) }}</h2>
+              <span>↔</span>
+              <h2>{{ getCityName(road.toCityId) }}</h2>
+            </div>
+
+            <span class="road-id">{{ road.id }}</span>
+          </div>
+
+          <div class="road-details">
+            <div>
+              <span class="detail-label">Udaljenost</span>
+              <strong>{{ road.distanceKm }} km</strong>
+            </div>
+
+            <div>
+              <span class="detail-label">Maksimalna nosivost</span>
+              <strong>{{ road.maxLoadKg }} kg</strong>
+            </div>
+
+            <div>
+              <span class="detail-label">Status</span>
+
+              <strong class="road-status" [class.inactive]="!road.active">
+                {{ road.active ? 'Aktivan' : 'Neaktivan' }}
+              </strong>
+            </div>
+          </div>
+
+          <div class="road-actions">
+            <button
+              type="button"
+              class="secondary-button"
+              [disabled]="isUpdatingRoad || deletingRoadId !== null"
+              (click)="startEditing(road)"
+            >
+              Izmeni
+            </button>
+
+            <button
+              type="button"
+              class="danger-button"
+              [disabled]="isUpdatingRoad || deletingRoadId !== null"
+              (click)="deleteRoad(road)"
+            >
+              {{ deletingRoadId === road.id ? 'Brisanje...' : 'Obriši' }}
+            </button>
+          </div>
+        </article>
+      }
+    </section>
+  }
+</main>

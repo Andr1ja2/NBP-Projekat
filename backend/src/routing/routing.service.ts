@@ -36,7 +36,7 @@ export class RoutingService {
 
   constructor(
     private readonly neo4jService: Neo4jService,
-    private readonly redisService: RedisService
+    private readonly redisService: RedisService,
   ) {}
 
   // Pravimo jedinstven kljuc za kombinaciju polaznog grada, odredista i tezine tereta.
@@ -101,9 +101,7 @@ export class RoutingService {
       !Number.isFinite(cargoWeightKg) ||
       cargoWeightKg <= 0
     ) {
-      throw new BadRequestException(
-        'Cargo weight must be a positive number.',
-      );
+      throw new BadRequestException('Cargo weight must be a positive number.');
     }
 
     const normalizedOriginId = originCityId.trim();
@@ -120,8 +118,7 @@ export class RoutingService {
     }
 
     if (
-      new Set(normalizedDestinationIds).size !==
-      normalizedDestinationIds.length
+      new Set(normalizedDestinationIds).size !== normalizedDestinationIds.length
     ) {
       throw new BadRequestException(
         'Destination city IDs must not contain duplicates.',
@@ -194,18 +191,25 @@ export class RoutingService {
   }
 
   // Za svaki grad cuvamo puteve koji polaze iz njega.
-  private buildGraph(
-    cities: City[],
-    roads: Road[],
-  ): Record<string, Road[]> {
+  private buildGraph(cities: City[], roads: Road[]): Record<string, Road[]> {
     const graph: Record<string, Road[]> = {};
 
     for (const city of cities) {
       graph[city.id] = [];
     }
 
+    // Svaki fizicki put dodajemo u graf u oba smera.
+    // U Neo4j-u postoji samo jedna ROAD_TO veza za par gradova.
     for (const road of roads) {
       graph[road.fromCityId]?.push(road);
+
+      const reverseRoad: Road = {
+        ...road,
+        fromCityId: road.toCityId,
+        toCityId: road.fromCityId,
+      };
+
+      graph[road.toCityId]?.push(reverseRoad);
     }
 
     return graph;
@@ -257,8 +261,7 @@ export class RoutingService {
           continue;
         }
 
-        const newDistance =
-          distances[currentCityId] + road.distanceKm;
+        const newDistance = distances[currentCityId] + road.distanceKm;
 
         if (newDistance < distances[neighborCityId]) {
           distances[neighborCityId] = newDistance;
@@ -280,19 +283,14 @@ export class RoutingService {
     graph: Record<string, Road[]>,
     cityIds: string[],
   ): ShortestPaths {
-    const distanceMatrix = Array.from(
-      { length: terminalCityIds.length },
-      () => Array<number>(terminalCityIds.length).fill(Infinity),
+    const distanceMatrix = Array.from({ length: terminalCityIds.length }, () =>
+      Array<number>(terminalCityIds.length).fill(Infinity),
     );
 
     const dijkstraResults: DijkstraResult[] = [];
 
     for (let i = 0; i < terminalCityIds.length; i++) {
-      const result = this.runDijkstra(
-        terminalCityIds[i],
-        graph,
-        cityIds,
-      );
+      const result = this.runDijkstra(terminalCityIds[i], graph, cityIds);
 
       dijkstraResults.push(result);
 
@@ -340,15 +338,13 @@ export class RoutingService {
     const stateCount = 1 << destinationCount;
 
     // dp[mask][last] = najkraca duzina za poseceni skup i poslednje odrediste.
-    const dp = Array.from(
-      { length: stateCount },
-      () => Array<number>(destinationCount).fill(Infinity),
+    const dp = Array.from({ length: stateCount }, () =>
+      Array<number>(destinationCount).fill(Infinity),
     );
 
     // previous pamti odakle smo dosli do poslednjeg odredista u tom stanju.
-    const previous = Array.from(
-      { length: stateCount },
-      () => Array<number>(destinationCount).fill(-1),
+    const previous = Array.from({ length: stateCount }, () =>
+      Array<number>(destinationCount).fill(-1),
     );
 
     // Pocetna stanja: od polaznog grada direktno do svakog pojedinacnog odredista.
@@ -428,8 +424,7 @@ export class RoutingService {
     while (currentDestination !== -1) {
       order.unshift(currentDestination);
 
-      const previousDestination =
-        previous[currentMask][currentDestination];
+      const previousDestination = previous[currentMask][currentDestination];
 
       currentMask ^= 1 << currentDestination;
       currentDestination = previousDestination;
@@ -500,8 +495,11 @@ export class RoutingService {
     ];
 
     // Korak 4: Dijkstra racuna najkrace putanje izmedju svih vaznih gradova.
-    const { distanceMatrix, dijkstraResults } =
-      this.calculateShortestPaths(terminalCityIds, graph, cityIds);
+    const { distanceMatrix, dijkstraResults } = this.calculateShortestPaths(
+      terminalCityIds,
+      graph,
+      cityIds,
+    );
 
     // Korak 5: Held-Karp bira globalno najkraci redosled dostava.
     const { order, totalDistanceKm } = this.findOptimalDestinationOrder(
@@ -548,9 +546,7 @@ export class RoutingService {
 
     // Korak 7: Kesiranje i vracanje redosleda dostava, cele putanje i ukupne kilometraze.
     const routeResult = {
-      destinationOrder: orderedDestinationIds.map(
-        (cityId) => cityMap[cityId],
-      ),
+      destinationOrder: orderedDestinationIds.map((cityId) => cityMap[cityId]),
       cities: routeCityIds.map((cityId) => cityMap[cityId]),
       roads: routeRoads,
       totalDistanceKm,
